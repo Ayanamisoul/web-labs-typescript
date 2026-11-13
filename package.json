@@ -1,0 +1,25 @@
+{
+  "name": "ts-ayanami-f508h",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "oxlint src/",
+    "format": "oxfmt src/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git@gitverse.ru:bitbytedive/TS-Ayanami-F508H.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "oxfmt": "^0.78.0",
+    "oxlint": "^1.93.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}
