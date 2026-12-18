@@ -1,5 +1,52 @@
+type Cleanup = () => void;
+type Dependency = Set<Observer>;
+
+class Observer {
+  static current: Observer | undefined;
+  #dependencies = new Set<Dependency>();
+
+  constructor(readonly notify: () => void) {}
+
+  static track(source: Dependency): void {
+    const observer = Observer.current;
+    if (!observer) return;
+    source.add(observer);
+    observer.#dependencies.add(source);
+  }
+
+  collect<T>(read: () => T): T {
+    this.clear();
+    const previous = Observer.current;
+    Observer.current = this;
+    try {
+      return read();
+    } finally {
+      Observer.current = previous;
+    }
+  }
+
+  clear(): void {
+    for (const source of this.#dependencies) source.delete(this);
+    this.#dependencies.clear();
+  }
+}
+
+function notifyObservers(source: Dependency): void {
+  for (const observer of Array.from(source)) observer.notify();
+}
+
+export function untrack<T>(read: () => T): T {
+  const previous = Observer.current;
+  Observer.current = undefined;
+  try {
+    return read();
+  } finally {
+    Observer.current = previous;
+  }
+}
+
 export class Signal<T> {
-  #effects = new Set<Effect>();
+  #observers: Dependency = new Set();
   #value: T;
 
   constructor(value: T) {
@@ -7,43 +54,151 @@ export class Signal<T> {
   }
 
   get(): T {
-    Effect.track(this.#effects);
+    Observer.track(this.#observers);
     return this.#value;
   }
 
   set(value: T): void {
     if (Object.is(value, this.#value)) return;
     this.#value = value;
-    // Effects rebuild their subscriptions while running.
-    for (const effect of Array.from(this.#effects)) effect.run();
+    notifyObservers(this.#observers);
   }
 }
 
-export class Effect {
-  static #current: Effect | undefined;
-  #dependencies = new Set<Set<Effect>>();
+const pending = new Set<Effect>();
+const resolved = Promise.resolve();
+let scheduled: Promise<void> | undefined;
+let batchDepth = 0;
 
-  constructor(private readonly callback: () => void) {
-    this.run();
+function flush(): void {
+  const runs = new Map<Effect, number>();
+  const errors: unknown[] = [];
+  try {
+    for (const job of pending) {
+      // Remove before running so subsequent effects can schedule this job again.
+      pending.delete(job);
+      const count = (runs.get(job) ?? 0) + 1;
+      runs.set(job, count);
+      try {
+        if (count > 100) throw new Error("Циклическое обновление эффектов");
+        job.run();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  } finally {
+    scheduled = undefined;
   }
+  if (errors.length > 0) throw new AggregateError(errors, "Ошибка реактивного эффекта");
+}
 
-  static track(source: Set<Effect>): void {
-    const effect = Effect.#current;
-    if (!effect) return;
-    source.add(effect);
-    effect.#dependencies.add(source);
+function scheduleFlush(): Promise<void> {
+  return (scheduled ??= resolved.then(flush));
+}
+
+export function batch<T>(update: () => T): T {
+  batchDepth++;
+  try {
+    return update();
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0 && pending.size > 0) void scheduleFlush();
+  }
+}
+
+export function nextTick(): Promise<void> {
+  if (pending.size > 0) return scheduleFlush();
+  return scheduled ?? resolved;
+}
+
+export class Effect {
+  #active = true;
+  #running = false;
+  #cleanup: Cleanup | void = undefined;
+  #observer = new Observer(() => {
+    if (!this.#active || this.#running) return;
+    pending.add(this);
+    if (batchDepth === 0) void scheduleFlush();
+  });
+
+  constructor(private readonly callback: () => Cleanup | void) {
+    try {
+      this.run();
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
   }
 
   run(): void {
-    for (const source of this.#dependencies) source.delete(this);
-    this.#dependencies.clear();
-
-    const previousEffect = Effect.#current;
-    Effect.#current = this;
+    if (!this.#active || this.#running) return;
+    pending.delete(this);
+    this.#running = true;
     try {
-      this.callback();
+      this.#observer.clear();
+      this.#clean();
+      if (this.#active) this.#cleanup = this.#observer.collect(this.callback);
+      if (!this.#active) {
+        this.#observer.clear();
+        this.#clean();
+      }
     } finally {
-      Effect.#current = previousEffect;
+      this.#running = false;
     }
   }
+
+  stop(): void {
+    if (!this.#active) return;
+    this.#active = false;
+    pending.delete(this);
+    this.#observer.clear();
+    this.#clean();
+  }
+
+  #clean(): void {
+    const cleanup = this.#cleanup;
+    this.#cleanup = undefined;
+    if (cleanup) untrack(cleanup);
+  }
+}
+
+export function effect(callback: () => Cleanup | void): Cleanup {
+  const reaction = new Effect(callback);
+  return () => reaction.stop();
+}
+
+type Cached<T> = { value: T } | { error: unknown };
+
+export class Computed<T> {
+  #observers: Dependency = new Set();
+  #cache: Cached<T> | undefined;
+  #evaluating = false;
+  #observer = new Observer(() => {
+    if (!this.#cache) return;
+    this.#cache = undefined;
+    notifyObservers(this.#observers);
+  });
+
+  constructor(private readonly calculate: () => T) {}
+
+  get(): T {
+    if (this.#evaluating) throw new Error("Циклическая зависимость computed");
+    Observer.track(this.#observers);
+    if (!this.#cache) {
+      this.#evaluating = true;
+      try {
+        this.#cache = { value: this.#observer.collect(this.calculate) };
+      } catch (error) {
+        this.#cache = { error };
+      } finally {
+        this.#evaluating = false;
+      }
+    }
+    if ("error" in this.#cache) throw this.#cache.error;
+    return this.#cache.value;
+  }
+}
+
+export function computed<T>(calculate: () => T): Computed<T> {
+  return new Computed(calculate);
 }
