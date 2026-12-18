@@ -3,6 +3,7 @@ import { own } from "./scope.js";
 type Cleanup = () => void;
 type Dependency = Set<Observer>;
 
+// Наблюдатель связывает эффект или computed с источниками, прочитанными во время вычисления.
 class Observer {
   static current: Observer | undefined;
   #dependencies = new Set<Dependency>();
@@ -12,17 +13,20 @@ class Observer {
   static track(source: Dependency): void {
     const observer = Observer.current;
     if (!observer) return;
+    // Источник хранит подписчика, а подписчик хранит источники для последующей отписки.
     source.add(observer);
     observer.#dependencies.add(source);
   }
 
   collect<T>(read: () => T): T {
+    // При смене ветки условия новый запуск соберёт только актуальные зависимости.
     this.clear();
     const previous = Observer.current;
     Observer.current = this;
     try {
       return read();
     } finally {
+      // Вложенное вычисление возвращает управление внешнему наблюдателю даже при ошибке.
       Observer.current = previous;
     }
   }
@@ -61,12 +65,14 @@ export class Signal<T> {
   }
 
   set(value: T): void {
+    // Для объектов сравниваются ссылки. Чтобы сообщить об изменении, передайте новый объект.
     if (Object.is(value, this.#value)) return;
     this.#value = value;
     notifyObservers(this.#observers);
   }
 }
 
+// Set хранит один экземпляр каждого ожидающего эффекта.
 const pending = new Set<Effect>();
 const resolved = Promise.resolve();
 let scheduled: Promise<void> | undefined;
@@ -77,7 +83,7 @@ function flush(): void {
   const errors: unknown[] = [];
   try {
     for (const job of pending) {
-      // Remove before running so subsequent effects can schedule this job again.
+      // Удаляем эффект из очереди перед запуском. Новое изменение может снова поставить его в очередь.
       pending.delete(job);
       const count = (runs.get(job) ?? 0) + 1;
       runs.set(job, count);
@@ -95,6 +101,7 @@ function flush(): void {
 }
 
 function scheduleFlush(): Promise<void> {
+  // Все записи в текущем синхронном коде используют одну запланированную микрозадачу.
   return (scheduled ??= resolved.then(flush));
 }
 
@@ -104,6 +111,7 @@ export function batch<T>(update: () => T): T {
     return update();
   } finally {
     batchDepth--;
+    // Вложенные пакеты передают планирование самому внешнему batch.
     if (batchDepth === 0 && pending.size > 0) void scheduleFlush();
   }
 }
@@ -153,6 +161,7 @@ export class Effect {
   stop(): void {
     if (!this.#active) return;
     this.#active = false;
+    // Уже запланированный эффект также пропускается после остановки.
     pending.delete(this);
     this.#observer.clear();
     this.#clean();
@@ -179,6 +188,7 @@ export class Computed<T> {
   #evaluating = false;
   #observer = new Observer(() => {
     if (!this.#cache) return;
+    // Сброс кэша сразу доходит до зависимых computed. Пересчёт произойдёт при чтении.
     this.#cache = undefined;
     notifyObservers(this.#observers);
   });

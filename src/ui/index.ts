@@ -46,6 +46,7 @@ export function h(
   props: object | null = null,
   ...children: Child[]
 ): VNode {
+  // Компонент будет вызван при монтировании. Здесь только сохраняем описание дерева.
   if (type === Fragment) return { kind: "fragment", children };
   if (typeof type === "string") {
     return { kind: "element", tag: type, props: { ...props }, children };
@@ -53,6 +54,7 @@ export function h(
   return { kind: "component", create: () => (type as Component)({ ...props, children }) };
 }
 
+// Два DOM-комментария отмечают границы участка без дополнительного HTML-контейнера.
 class Region {
   #start: Comment;
   #end: Comment;
@@ -116,9 +118,11 @@ function mountAccessor(read: Accessor<Child>, region: Region, scope: Scope): voi
   scope.add(
     effect(() => {
       const child = read();
+      // Эффект подписывается на чтения в read. Вложенные привязки собирают зависимости отдельно.
       untrack(() => {
         if (Object.is(child, current)) return;
         current = child;
+        // Пока содержимое остаётся текстом, обновляем тот же узел.
         if (text && (typeof child === "string" || typeof child === "number")) {
           text.data = String(child);
           return;
@@ -223,10 +227,12 @@ export function For<T>({ each, key, children }: ForProps<T>): VNode {
               disposeRegion(row.region, row.scope);
             }
 
+            // Идём справа налево. Границы уже размещённой строки дают точку вставки для предыдущей.
             let anchor = region.end;
             for (const entry of items.reverse()) {
               let row = rows.get(entry.key);
               if (row) {
+                // Тот же ключ сохраняет компонент и его DOM. Сигналы передают новые данные и индекс.
                 row.item.set(entry.item);
                 row.index.set(entry.index);
                 row.region.moveBefore(anchor);

@@ -31,6 +31,7 @@ function applyProp(element: HTMLElement, name: string, value: unknown): void {
     return;
   }
   if (domProperties.has(name) && name in element) {
+    // Свойства value и checked отражают текущее состояние элемента в браузере.
     const current: unknown = Reflect.get(element, name);
     const next =
       name === "value" ? String(value ?? "") : (value ?? (name === "tabIndex" ? -1 : false));
@@ -56,6 +57,7 @@ export function bindProps(
 ): void {
   for (const [name, value] of Object.entries(props)) {
     if (/^on/i.test(name)) {
+      // Обработчик вызывается браузером при событии. Остальные функции читаются внутри эффекта.
       if (value == null) continue;
       if (typeof value !== "function")
         throw new TypeError("Обработчик события должен быть функцией");

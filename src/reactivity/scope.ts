@@ -1,6 +1,7 @@
 type Cleanup = () => void;
 let current: Scope | undefined;
 
+// Компонент или строка списка владеют своими эффектами, обработчиками и функциями очистки.
 export class Scope {
   #cleanups: Cleanup[] = [];
 
@@ -10,6 +11,7 @@ export class Scope {
 
   dispose(): void {
     const errors: unknown[] = [];
+    // Освобождаем ресурсы в обратном порядке регистрации даже при ошибке отдельной очистки.
     for (const cleanup of this.#cleanups.splice(0).reverse()) {
       try {
         cleanup();

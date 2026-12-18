@@ -159,6 +159,7 @@ function Todo() {
   const invalid = new Signal(false);
   let nextId = 1;
 
+  // Видимый список зависит от фильтра, а счётчики считаются по всем задачам.
   const visible = computed(() => {
     const allTasks = tasks.get();
     const { value } = filter.get();
@@ -171,6 +172,7 @@ function Todo() {
   });
 
   function changeTask(id: number, update: (task: Task) => Task): void {
+    // Меняем ссылку на массив, оставляя прежние объекты у остальных строк.
     tasks.set(tasks.get().map((task) => (task.id === id ? update(task) : task)));
   }
 
@@ -191,6 +193,7 @@ function Todo() {
         {
           className: "add-form",
           onSubmit: (event: Event) => {
+            // Кнопка добавления и Enter отправляют одну и ту же форму.
             event.preventDefault();
             const text = draft.get().trim();
             if (!text) {
