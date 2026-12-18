@@ -1,3 +1,5 @@
+import { own } from "./scope.js";
+
 type Cleanup = () => void;
 type Dependency = Set<Observer>;
 
@@ -128,6 +130,7 @@ export class Effect {
       this.stop();
       throw error;
     }
+    own(() => this.stop());
   }
 
   run(): void {
@@ -138,12 +141,12 @@ export class Effect {
       this.#observer.clear();
       this.#clean();
       if (this.#active) this.#cleanup = this.#observer.collect(this.callback);
+    } finally {
+      this.#running = false;
       if (!this.#active) {
         this.#observer.clear();
         this.#clean();
       }
-    } finally {
-      this.#running = false;
     }
   }
 
@@ -172,6 +175,7 @@ type Cached<T> = { value: T } | { error: unknown };
 export class Computed<T> {
   #observers: Dependency = new Set();
   #cache: Cached<T> | undefined;
+  #disposed = false;
   #evaluating = false;
   #observer = new Observer(() => {
     if (!this.#cache) return;
@@ -179,9 +183,17 @@ export class Computed<T> {
     notifyObservers(this.#observers);
   });
 
-  constructor(private readonly calculate: () => T) {}
+  constructor(private readonly calculate: () => T) {
+    own(() => {
+      this.#disposed = true;
+      this.#observer.clear();
+      this.#observers.clear();
+      this.#cache = undefined;
+    });
+  }
 
   get(): T {
+    if (this.#disposed) return untrack(this.calculate);
     if (this.#evaluating) throw new Error("Циклическая зависимость computed");
     Observer.track(this.#observers);
     if (!this.#cache) {

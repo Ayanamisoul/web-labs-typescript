@@ -1,0 +1,4 @@
+/index.html text eol=lf
+/src/reactivity/** text eol=lf
+/src/ui/** text eol=lf
+/src/todo/** text eol=lf
