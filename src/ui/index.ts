@@ -6,6 +6,7 @@ import { bindProps } from "./props.js";
 export { onCleanup } from "../reactivity/scope.js";
 
 export const Fragment = Symbol("Fragment");
+// Функция откладывает чтение до запуска эффекта, который обслуживает привязку.
 export type Accessor<T> = () => T;
 export type Child =
   | VNode
@@ -91,6 +92,7 @@ class Region {
 
   moveBefore(anchor: Node): void {
     if (this.#end.nextSibling === anchor) return;
+    // Переносим весь диапазон строки вместе с границами и существующими узлами.
     const fragment = this.parent.ownerDocument.createDocumentFragment();
     for (let node: ChildNode | null = this.#start; node;) {
       const next: ChildNode | null = node.nextSibling;
@@ -106,6 +108,7 @@ function disposeRegion(region: Region, scope: Scope): void {
   try {
     untrack(() => scope.dispose());
   } finally {
+    // Узлы удаляются, даже если одна из пользовательских функций очистки выбросит ошибку.
     region.remove();
   }
 }
@@ -162,6 +165,7 @@ function mount(child: Child, parent: Parent, before: Node | null, scope: Scope):
     return;
   }
   if (child.kind === "component") {
+    // Родитель владеет временем жизни компонента, а тот владеет своими ресурсами.
     const componentScope = new Scope();
     scope.add(() => componentScope.dispose());
     const tree = withScope(componentScope, child.create);
@@ -173,12 +177,14 @@ function mount(child: Child, parent: Parent, before: Node | null, scope: Scope):
     return;
   }
   const element = parent.ownerDocument.createElement(child.tag);
+  // Сначала монтируем потомков, чтобы привязка value могла найти уже готовые option внутри select.
   mount(child.children, element, null, scope);
   bindProps(element, child.props, scope);
   parent.insertBefore(element, before);
 }
 
 export function render(tree: Child, container: Parent): () => void {
+  // Каждый вызов отслеживает только свой участок DOM и может снять его отдельно.
   const region = new Region(container, null);
   const scope = new Scope();
   try {
@@ -218,8 +224,10 @@ export function For<T>({ each, key, children }: ForProps<T>): VNode {
         effect(() => {
           const items = each().map((item, index) => ({ item, index, key: key(item) }));
           const keys = new Set(items.map((entry) => entry.key));
+          // Проверяем ключи до изменений DOM, чтобы дубликат не привязал две записи к одной строке.
           if (keys.size !== items.length) throw new Error("For требует уникальных ключей");
 
+          // Очередь списка зависит от each и key. Чтения внутри строки принадлежат её привязкам.
           untrack(() => {
             for (const [rowKey, row] of rows) {
               if (keys.has(rowKey)) continue;

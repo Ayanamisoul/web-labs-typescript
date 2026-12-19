@@ -22,6 +22,7 @@ describe("Лабораторная №1 — сигналы", () => {
     new Effect(() => {
       observe();
     });
+    // Первое наблюдение доступно сразу. Для последующих записей ждём очередь.
     expect(observe).toHaveReturnedWith("аб");
     first.set("в");
     await nextTick();
@@ -45,6 +46,7 @@ describe("Лабораторная №1 — сигналы", () => {
     });
     count.set(2);
     await nextTick();
+    // Запись того же значения не даёт дополнительного запуска.
     count.set(2);
     await nextTick();
 
@@ -66,6 +68,7 @@ describe("Лабораторная №1 — сигналы", () => {
     });
 
     new Effect(outside);
+    // Неотслеживаемое чтение и изменение внутреннего сигнала не перезапускают внешний эффект.
     unrelated.get();
     unrelated.set(1);
     inner.set(1);

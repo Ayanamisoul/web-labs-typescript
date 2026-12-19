@@ -38,9 +38,11 @@ class Observer {
 }
 
 function notifyObservers(source: Dependency): void {
+  // Снимок позволяет обходить подписчиков, даже если состав набора изменится при уведомлении.
   for (const observer of Array.from(source)) observer.notify();
 }
 
+// Временно отключает сбор зависимостей для монтажа DOM и вызова функций очистки.
 export function untrack<T>(read: () => T): T {
   const previous = Observer.current;
   Observer.current = undefined;
@@ -60,6 +62,7 @@ export class Signal<T> {
   }
 
   get(): T {
+    // Вне эффекта или computed текущего наблюдателя нет, поэтому чтение ничего не подписывает.
     Observer.track(this.#observers);
     return this.#value;
   }
@@ -79,6 +82,7 @@ let scheduled: Promise<void> | undefined;
 let batchDepth = 0;
 
 function flush(): void {
+  // Счётчик ограничивает цепочки, в которых эффекты бесконечно запускают друг друга.
   const runs = new Map<Effect, number>();
   const errors: unknown[] = [];
   try {
@@ -95,6 +99,7 @@ function flush(): void {
       }
     }
   } finally {
+    // Следующее изменение сможет запланировать новую обработку даже после ошибки эффекта.
     scheduled = undefined;
   }
   if (errors.length > 0) throw new AggregateError(errors, "Ошибка реактивного эффекта");
@@ -117,6 +122,7 @@ export function batch<T>(update: () => T): T {
 }
 
 export function nextTick(): Promise<void> {
+  // Во время batch очередь уже может быть заполнена, а микрозадача ещё не назначена.
   if (pending.size > 0) return scheduleFlush();
   return scheduled ?? resolved;
 }
@@ -126,12 +132,14 @@ export class Effect {
   #running = false;
   #cleanup: Cleanup | void = undefined;
   #observer = new Observer(() => {
+    // Запись из текущего эффекта не ставит этот же эффект в очередь во время его выполнения.
     if (!this.#active || this.#running) return;
     pending.add(this);
     if (batchDepth === 0) void scheduleFlush();
   });
 
   constructor(private readonly callback: () => Cleanup | void) {
+    // Первый вызов синхронный. Последующие уведомления проходят через планировщик.
     try {
       this.run();
     } catch (error) {
@@ -143,6 +151,7 @@ export class Effect {
 
   run(): void {
     if (!this.#active || this.#running) return;
+    // Ручной вызов обрабатывает и уже ожидающее обновление.
     pending.delete(this);
     this.#running = true;
     try {
@@ -151,6 +160,7 @@ export class Effect {
       if (this.#active) this.#cleanup = this.#observer.collect(this.callback);
     } finally {
       this.#running = false;
+      // Callback мог остановить свой эффект и успеть прочитать сигнал или вернуть очистку.
       if (!this.#active) {
         this.#observer.clear();
         this.#clean();
@@ -169,6 +179,7 @@ export class Effect {
 
   #clean(): void {
     const cleanup = this.#cleanup;
+    // Снимаем ссылку перед вызовом, чтобы ту же очистку нельзя было выполнить повторно.
     this.#cleanup = undefined;
     if (cleanup) untrack(cleanup);
   }
@@ -179,6 +190,7 @@ export function effect(callback: () => Cleanup | void): Cleanup {
   return () => reaction.stop();
 }
 
+// Обёртка отличает отсутствие кэша от результата undefined и хранит ошибку до инвалидации.
 type Cached<T> = { value: T } | { error: unknown };
 
 export class Computed<T> {
@@ -205,6 +217,7 @@ export class Computed<T> {
   get(): T {
     if (this.#disposed) return untrack(this.calculate);
     if (this.#evaluating) throw new Error("Циклическая зависимость computed");
+    // Для внешнего эффекта computed — источник. Свои входы он собирает отдельно.
     Observer.track(this.#observers);
     if (!this.#cache) {
       this.#evaluating = true;

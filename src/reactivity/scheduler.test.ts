@@ -11,6 +11,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
       read(showFirst.get() ? first.get() : second.get());
     });
 
+    // second изменится, но эффект прочитает его только после переключения условия.
     second.set("в");
     await nextTick();
     showFirst.set(false);
@@ -37,6 +38,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
 
     source.set(2);
     await nextTick();
+    // Эффект уже в очереди после set(3). stop должен снять его до обработки микрозадачи.
     source.set(3);
     stop();
     stop();
@@ -53,6 +55,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
     const taxed = computed(() => total.get() + 1);
     const observe = vi.fn();
 
+    // Первый get проходит по всей цепочке, а повторный возвращает кэш.
     expect(multiply).not.toHaveBeenCalled();
     expect(taxed.get()).toBe(7);
     expect(taxed.get()).toBe(7);
@@ -65,6 +68,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
     quantity.set(4);
     expect(multiply).toHaveBeenCalledTimes(1);
     await nextTick();
+    // Эффект получает новую цену вместе с актуальным итогом всей цепочки.
     expect(observe.mock.calls).toEqual([
       [2, 7],
       [5, 21],
@@ -82,6 +86,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
     expect(value.get()).toBe(5);
     enabled.set(false);
     expect(value.get()).toBe(0);
+    // После смены ветки запись в number больше не инвалидирует кэш.
     number.set(10);
     expect(value.get()).toBe(0);
     expect(calculate).toHaveBeenCalledTimes(2);
@@ -92,6 +97,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
     const y = new Signal(1);
     const sum = new Signal(0);
     const values: number[] = [];
+    // Первый эффект пишет сумму, поэтому внутри flush появится ещё один ожидающий эффект.
     const stopSum = effect(() => {
       sum.set(x.get() + y.get());
     });
@@ -106,6 +112,7 @@ describe("Лабораторная №2 — реактивное ядро", () =
       });
       x.set(3);
       expect(values).toEqual([2]);
+      // Вызов внутри batch тоже должен дождаться всей цепочки.
       return nextTick().then(() => values.slice());
     });
 

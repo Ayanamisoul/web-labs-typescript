@@ -18,6 +18,7 @@ afterEach(() => {
 function input(selector: string, value: string): void {
   const field = root.querySelector<HTMLInputElement>(selector)!;
   field.value = value;
+  // Событие синхронизирует поле DOM с сигналом черновика.
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
@@ -69,6 +70,7 @@ describe("To-Do", () => {
     checkbox.click();
     await nextTick();
     expect(tea?.classList.contains("task--done")).toBe(true);
+    // Переключение первой задачи сохраняет ссылку на DOM второй задачи.
     expect(tasks()[1]).toBe(mail);
     expect(stats()).toEqual(["2", "1", "1"]);
 
@@ -103,6 +105,7 @@ describe("To-Do", () => {
     button("Сохранить", second).click();
     await nextTick();
     expect(second?.querySelector(".task-text")?.textContent).toBe("Новый текст");
+    // Сравниваем прежние элементы списка после редактирования по ссылкам.
     expect(tasks()).toEqual([first, second, third]);
 
     button("Удалить", third).click();

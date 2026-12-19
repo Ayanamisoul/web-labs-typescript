@@ -28,10 +28,12 @@ function readInput(event: Event): string {
 
 function focusRowControl(event: Event, selector: string): void {
   const row = (event.currentTarget as HTMLElement).closest("li");
+  // Переводим фокус после того, как привязка hidden покажет нужный элемент.
   void nextTick().then(() => row?.querySelector<HTMLElement>(selector)?.focus());
 }
 
 function TaskRow({ task, toggle, rename, remove }: RowProps) {
+  // Черновик живёт в строке. Исходный текст меняется только при сохранении.
   const editing = new Signal(false);
   const draft = new Signal("");
   const invalid = new Signal(false);
@@ -94,6 +96,7 @@ function TaskRow({ task, toggle, rename, remove }: RowProps) {
           closeEditor(event);
         },
         onKeyDown: (event: KeyboardEvent) => {
+          // Escape закрывает редактор и возвращает фокус на кнопку «Изменить».
           if (event.key !== "Escape") return;
           event.preventDefault();
           closeEditor(event);
@@ -200,6 +203,7 @@ function Todo() {
               invalid.set(true);
               return;
             }
+            // Список, значение поля и ошибка обновляются в рамках одной отправки формы.
             batch(() => {
               tasks.set([...tasks.get(), { id: nextId++, text, done: false }]);
               draft.set("");
@@ -272,6 +276,7 @@ function Todo() {
         { className: "task-list", "aria-label": "Задачи" },
         For({
           each: () => visible.get(),
+          // Идентификатор устойчив при фильтрации и редактировании, в отличие от индекса.
           key: (task) => task.id,
           children: (task) => {
             const id = task().id;
